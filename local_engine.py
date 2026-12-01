@@ -921,7 +921,7 @@ class LocalRunner:
             remarks_cell = f.get("remarks_text") or yn(f.get("remarks_written"))
         return {"docket": row.get("docket_id"), "farmer": row.get("farmer_name"), "village": row.get("village"), "surveyor": row.get("surveyor_name"),
                 "verdict": ev.get("verdict"), "confidence": ev.get("confidence"),
-                "form_no": f.get("form_no") if f.get("form_no_conf", 1) >= 0.9 else "",
+                "form_no": f.get("form_no") if (f.get("form_no_conf") if f.get("form_no_conf") is not None else 1) >= 0.9 else "",
                 "po_id": f.get("po_id") or "",
                 "area_form": fa, "loss_form": fl, "area_app": row.get("affected_area_pct"), "loss_app": row.get("crop_loss_pct"),
                 "match": ev.get("match"),
@@ -971,8 +971,8 @@ class LocalRunner:
             self.prog.row_done(row.get("docket_id"), ev["verdict"], ev["remark"], ev["counters"])
             try:
                 self.prog.add_row(self._live_cells(row, form, photos, ev))
-            except Exception:       # the live table is cosmetic; never lose a row over it
-                pass
+            except Exception as e:  # the live table is cosmetic; never lose a row over it - but say so on the dashboard
+                self.prog.error(f"live table: row {row.get('docket_id')} not shown ({type(e).__name__}: {e})")
         if self.on_row:
             try:
                 self.on_row(i, res)

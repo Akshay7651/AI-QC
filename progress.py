@@ -21,6 +21,26 @@ VERDICT_KEYS = ["OK", "Partially OK", "Review", "Manual QC Required"]
 SCHEMA_VERSION = 1
 
 
+def _plain(v):
+    """JSON-safe live-table value: None / NaN / inf -> "", numpy numbers -> int/float, anything unusual -> str.
+    (A blank cell read from Excel is NaN, which Python writes as the invalid JSON token NaN - the browser then drops the
+    whole response and the live table stays empty.)"""
+    if v is None:
+        return ""
+    if hasattr(v, "item") and not isinstance(v, (str, bytes)):
+        try:
+            v = v.item()
+        except Exception:
+            return str(v)
+    if isinstance(v, bool) or isinstance(v, int):
+        return v
+    if isinstance(v, float):
+        return "" if (v != v or v in (float("inf"), float("-inf"))) else v
+    if isinstance(v, str):
+        return v
+    return str(v)
+
+
 def _now():
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -132,7 +152,7 @@ class Progress:
         """One finished row for the live table (plain strings/numbers only)."""
         with self.lock:
             self.row_seq += 1
-            c = {k: ("" if v is None else v) for k, v in cells.items()}
+            c = {k: _plain(v) for k, v in cells.items()}
             c["seq"] = self.row_seq
             c["t"] = datetime.now().strftime("%H:%M:%S")
             self.rows.append(c)
