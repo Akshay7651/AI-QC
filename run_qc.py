@@ -48,6 +48,9 @@ def parse_args(argv=None):
     p.add_argument("--analysts", type=int, default=None, help="photo-analyst agents (default: 1/3 of --agents)")
     p.add_argument("--max-agents", type=int, default=None,
                    help="upper limit for readers+analysts when the autoscaler adds agents (default: logical CPUs - 2)")
+    p.add_argument("--core-columns", action="store_true",
+                   help="write only QC Verdict, Form No, PO ID, Affected area%%, Crop Loss%%, Date of survey, the 3 signatures and Farmer Photo "
+                        "(the verdict is computed exactly as before)")
     p.add_argument("--no-autoscale", action="store_true",
                    help="keep exactly --readers/--analysts (no extra agents added, downloaders never paused)")
     p.add_argument("--rate", type=float, default=5.0, help="max new download requests per second (polite limit)")
@@ -313,6 +316,11 @@ def _photo_loss_yn(p):
 
 
 # ============================================================================ local (offline) engine: output assembly
+# --core-columns: only these QC columns are written (the verdict is still computed from all checks, exactly as before)
+QC_CORE = ["QC Verdict", "Form No", "PO ID (Form)", C.COL_FORM_AREA, C.COL_FORM_LOSS, C.COL_PHOTO_DATE,
+           C.COL_SURVEYOR_SIG, C.COL_FARMER_SIG, C.COL_GOVT_SIG, C.COL_FARMER_PHOTO]
+CORE_ONLY = False
+
 QC_BLOCK_MAIN = [
     "QC Verdict", "Form No", "PO ID (Form)",
     C.COL_FORM_AREA, C.COL_FORM_LOSS, C.COL_MATCH,
@@ -661,6 +669,8 @@ def assemble_local(df, results, keys):
                           "Records_On_Same_Field", "Group_ID", "Cluster_Size", "Suggested_Remark",
                           "Suggest_%", "Same_Location_Remark", "Same_Location_Values", "Risk_Score", "Risk_Reasons"}
     input_cols = [c for c in input_cols if c not in _DROP_INTERMEDIATE]
+    if CORE_ONLY:
+        return out[input_cols + [c for c in QC_CORE if c in out.columns]]
     return out[input_cols + [c for c in QC_BLOCK_MAIN if c not in QC_HIDDEN] + QC_BLOCK_EXTRA]
 
 
@@ -994,7 +1004,9 @@ def _local_map(df):
 
 
 def main(argv=None):
+    global CORE_ONLY
     args = parse_args(argv)
+    CORE_ONLY = bool(args.core_columns)
     LOCAL.clear()  # module-level state must not leak between invocations
     print("CLAP QC System v2.0")
     df = ingestion.load(args.input)
