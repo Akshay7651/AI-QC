@@ -41,15 +41,38 @@ def excel_safe(df):
     return out
 
 
+def merge_parts_xlsx(stem, nparts, out, log=print):
+    """ONE merged .xlsx from the finished part files, written with the same writer and colour sets as the parts
+    (styles, colour rules, frozen header, filters). Values are copied unchanged; PO IDs stay text cells."""
+    import glob
+    frames = []
+    for p in range(nparts):
+        f = f"{stem}_part{p + 1:03d}.xlsx"
+        if not os.path.exists(f):                       # a part saved under a timestamped name because the file was open
+            alt = sorted(glob.glob(f"{stem}_part{p + 1:03d}_*.xlsx"))
+            if not alt:
+                raise FileNotFoundError(f)
+            f = alt[-1]
+        frames.append(pd.read_excel(f, keep_default_na=False))
+        log(f"  merge: {os.path.basename(f)} ({len(frames[-1]):,} rows)")
+    df = pd.concat(frames, ignore_index=True)
+    del frames
+    tmp = out + ".tmp.xlsx"
+    report.write_xlsx(df, tmp)
+    os.replace(tmp, out)
+    return len(df)
+
+
 def part_count(n, chunk):
     return max(1, -(-int(n) // int(chunk)))
 
 
 class ChunkedOutput:
-    def __init__(self, output, chunk_rows, n_rows, store, build_part, done_flags, needs_ai=True, prog=None):
+    def __init__(self, output, chunk_rows, n_rows, store, build_part, done_flags, needs_ai=True, prog=None, merge_xlsx=False):
         """build_part(lo, hi) -> DataFrame for rows lo..hi-1.  done_flags: bool array (finished rows, will be updated via mark_row)."""
         out = str(output)
         self.stem = out[:-5] if out.lower().endswith(".xlsx") else out
+        self.merge_xlsx = bool(merge_xlsx)
         self.chunk, self.n = int(chunk_rows), int(n_rows)
         self.nparts = part_count(self.n, self.chunk)
         self.store, self.build_part, self.needs_ai, self.prog = store, build_part, needs_ai, prog
@@ -130,6 +153,14 @@ class ChunkedOutput:
             self.merge_csv()
         elif self.final and not os.path.exists(self.csv_path) and any(self.piece_path(p).exists() for p in range(self.nparts)):
             self.merge_csv()
+        if self.final and self.merge_xlsx and all(self.is_finished(p) for p in range(self.nparts)):
+            try:
+                out = self.stem + "_merged.xlsx"
+                n = merge_parts_xlsx(self.stem, self.nparts, out)
+                print(f"Wrote merged Excel {out} ({n:,} rows, same colours as the parts)")
+            except Exception as e:     # the parts and the CSV are already safe; the merged Excel can be rebuilt with tools/merge_parts.py
+                self.last_note = f"merged Excel not written ({type(e).__name__}: {e}); run tools/merge_parts.py --xlsx"
+                print("!!", self.last_note)
         return f"{self.stem}_partNNN.xlsx ({self.nparts} parts)"
 
     def _write_part(self, p):

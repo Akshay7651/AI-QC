@@ -62,6 +62,8 @@ def parse_args(argv=None):
                         "still look at the WHOLE file. Use the same --offset/--limit/--output with --resume to continue the batch")
     p.add_argument("--chunk-rows", type=int, default=0, metavar="N",
                    help="write the output in parts <output>_part001.xlsx ... of N rows (recommended 20000 for big runs) + one merged <output>.csv; 0 = one Excel file")
+    p.add_argument("--merge-xlsx", action="store_true",
+                   help="with --chunk-rows: when the run is complete, also write ONE merged <output>_merged.xlsx with the same colours as the parts")
     p.add_argument("--discard-media", action="store_true",
                    help="delete each row's downloaded forms/photos (cache/pdfs, cache/photos) as soon as the row is processed; never touches --local-media or the input")
     p.add_argument("--filter-state")
@@ -851,7 +853,7 @@ def _main_local(args, df, modes, ck, keys, prior_done, sl=None):
         def build_part(lo, hi):
             return assemble_local(df.iloc[lo:hi], store, keys[lo:hi])
         chunk = chunked.ChunkedOutput(args.output, args.chunk_rows, n, store, build_part, done_flags if kinds else np.ones(n, bool),
-                                      needs_ai=bool(kinds), prog=prog)
+                                      needs_ai=bool(kinds), prog=prog, merge_xlsx=args.merge_xlsx)
         target, build = chunk, (lambda: None)
         prog.output_path = chunk.stem + "_partNNN.xlsx"
         print(f"Chunked output: {chunk.nparts} part(s) of {args.chunk_rows:,} rows -> {chunk.stem}_part001.xlsx ... and {chunk.csv_path}")

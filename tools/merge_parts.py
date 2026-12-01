@@ -30,19 +30,10 @@ def main():
     if not parts:
         sys.exit(f"no part files found for {stem}_part*.xlsx")
     if a.xlsx:
-        import report
-        import run_qc
+        import run_qc  # noqa: F401  (sets report.AI_COLS: the same colour families as the part files)
         out = a.out or stem + "_merged.xlsx"
-        frames = []
-        for p in parts:
-            # no dtype: numbers stay numbers, text stays text (a PO ID is a text cell, so it keeps its leading 0 and all digits)
-            frames.append(pd.read_excel(p, keep_default_na=False))
-            print(f"{os.path.basename(p)}: {len(frames[-1]):,} rows")
-        df = pd.concat(frames, ignore_index=True)
-        # importing run_qc sets report.AI_COLS: the same column colour families as the part files (QC green, original blue)
-        assert report.AI_COLS, "colour columns not set"
-        who = report.write_xlsx(df, out)
-        print(f"wrote {out} ({len(df):,} rows, writer: {who})")
+        n = chunked.merge_parts_xlsx(stem, len(parts), out)
+        print(f"wrote {out} ({n:,} rows, same colours as the parts)")
         return
     out = a.out or stem + "_merged.csv"
     n = 0
