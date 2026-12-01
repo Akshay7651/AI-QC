@@ -20,6 +20,27 @@ import pandas as pd
 import report
 
 
+_EXCEL_NUM = None
+
+
+def excel_safe(df):
+    """Copy of df for the merged CSV where long digit strings are written as ="0401..." so that Excel keeps them as text.
+    Excel turns any digit-only CSV field into a number: 040106260002149600 becomes 4.01063E+16 (leading 0 gone) and everything
+    after the 15th digit becomes 0 - the real PO ID / docket number is destroyed. Digit strings that are 11+ long or start
+    with 0 get the ="..." form; ordinary numbers, text and empty cells are untouched. (The Excel parts hold real text cells
+    and need nothing.)"""
+    import re
+    global _EXCEL_NUM
+    if _EXCEL_NUM is None:
+        _EXCEL_NUM = re.compile(r"^(?:\d{11,}|0\d+)$")
+    out = df.copy()
+    for c in out.columns:
+        if out[c].dtype == object:
+            col = out[c].map(lambda v: f'="{v}"' if isinstance(v, str) and _EXCEL_NUM.match(v) else v)
+            out[c] = col
+    return out
+
+
 def part_count(n, chunk):
     return max(1, -(-int(n) // int(chunk)))
 
@@ -123,7 +144,7 @@ class ChunkedOutput:
         self.last_note = tgt.last_note or ""
         piece = self.piece_path(p)
         tmp = str(piece) + ".tmp"
-        df.to_csv(tmp, header=False, index=False, encoding="utf-8")
+        excel_safe(df).to_csv(tmp, header=False, index=False, encoding="utf-8")
         os.replace(tmp, piece)
         self._written[p] = self.done_in(p)
         self.rows_saved = sum(self.bounds(q)[1] - self.bounds(q)[0] for q in range(self.nparts) if self.piece_path(q).exists())
