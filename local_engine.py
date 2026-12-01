@@ -305,7 +305,8 @@ class LocalRunner:
         # CPU agents: normally up to logical CPUs - 2; while the measured CPU load stays below 80 % the balancer may go further,
         # up to the whole declared team (downloaders + readers + analysts). --max-agents is a hard limit instead.
         self.hard_cap = int(max_agents) if max_agents else None
-        self.max_workers = max(self.n_agents, self.hard_cap or max(2, (os.cpu_count() or 4) - 2))
+        self.max_workers = max(self.n_agents, self.hard_cap or min(self.AUTO_ABS_MAX, max(2, (os.cpu_count() or 4) - 2)))
+        self._last_death = 0.0
         self.cpu = None               # measured machine CPU load in % (None until the first sample)
         self._cpu_prev = None
         self._cpu_t = 0.0
@@ -632,7 +633,10 @@ class LocalRunner:
     #    when the downloaders resume, those extra agents are removed again once idle;
     #  * readers and analysts switch role when one queue is full and the other empty (both engines are loaded in every
     #    agent, so a switched agent works at once). At least one of each role is kept.
-    AUTO_RAM_MB = 1500         # never add an agent when less than this much RAM is free (~350 MB per agent)
+    AUTO_RAM_MB = 4000         # never add an agent when less than this much RAM is free (an agent needs ~350-700 MB)
+    AUTO_LOW_RAM_MB = 2500     # below this the idle extra agents are removed again
+    AUTO_ABS_MAX = 24          # more agents than this never help (the downloads are the limit) and only use RAM
+    AUTO_DEATH_PAUSE = 180.0   # seconds without adding agents after one has crashed
     AUTO_IDLE_SEC = 15.0       # an added agent must be idle this long before it is removed (no flapping)
 
     def _live(self):
@@ -666,14 +670,16 @@ class LocalRunner:
         want = self.n_agents + len(self._dl_paused)               # the declared team, slots moved from paused downloaders
         target = min(self.max_workers, want)
         # beyond logical CPUs - 2 only while the CPU really has room (< 80 %), one agent per 3 s so the load can be re-measured
-        cpu_room = self.hard_cap is None and self.cpu is not None and self.cpu < 80 and now - self._grow_t >= 3.0
+        calm = now - self._last_death >= self.AUTO_DEATH_PAUSE
+        cpu_room = (self.hard_cap is None and self.cpu is not None and self.cpu < 80 and now - self._grow_t >= 3.0
+                    and len(live) < self.AUTO_ABS_MAX and calm)
         if cpu_room and want > target:
             target = min(want, len(live) + 1)
 
         # 1) grow: fill the paused downloaders' slots now (each agent ~350 MB; keep AUTO_RAM_MB free)
         n_add = 0
-        if len(live) < target and wf + wp > 0:
-            spare = (_free_ram_mb() - self.AUTO_RAM_MB) // 350
+        if len(live) < target and wf + wp > 0 and calm:
+            spare = (_free_ram_mb() - self.AUTO_RAM_MB) // 600
             n_add = int(max(0, min(target - len(live), spare)))
             if n_add and len(live) + n_add > self.max_workers:
                 self._grow_t = now
@@ -710,7 +716,8 @@ class LocalRunner:
 
         # 4) shrink: downloaders are back (or the CPU is overloaded), so give extra slots back (only agents idle for a while)
         overloaded = self.cpu is not None and self.cpu > 92 and len(live) > self.max_workers
-        if len(live) > target or overloaded:
+        low_ram = _free_ram_mb() < self.AUTO_LOW_RAM_MB and len(live) > self.n_agents
+        if len(live) > target or overloaded or low_ram:
             for w in live:
                 if w.extra and w.state == "idle" and now - w.t_idle > self.AUTO_IDLE_SEC:
                     self._retire(w)
@@ -819,14 +826,38 @@ class LocalRunner:
             if task is not None and task["id"] == tid:
                 self._part_done(task, res, secs)
 
+    @staticmethod
+    def _exit_info(w):
+        """why did the agent process end: exit code (Windows codes shown in hex), free RAM and CPU load right now"""
+        try:
+            code = getattr(w.proc, "exitcode", None)
+        except Exception:
+            code = None
+        txt = "exit code ?"
+        if code is not None:
+            if code < 0:
+                txt = f"exit code {code} (killed by signal {-code})"
+            else:
+                hexc = f" = 0x{code & 0xFFFFFFFF:08X}" if code > 255 else ""
+                txt = f"exit code {code}{hexc}"
+                if code & 0xFFFFFFFF == 0xC0000005:
+                    txt += " (access violation)"
+                elif code & 0xFFFFFFFF in (0xC0000409, 0xC0000374):
+                    txt += " (crash in a native library)"
+                elif code == 137:
+                    txt += " (killed - out of memory?)"
+        return txt + f", free RAM {_free_ram_mb() / 1024:.1f} GB"
+
     def _on_death(self, w, why):
         task, w.task = w.task, None
         w.state = "dead"
         self._kill(w)
+        info = self._exit_info(w)
         self.errors += 1
+        self._last_death = time.time()          # the balancer stops adding agents for a while after a crash
         if self.prog:
             self.prog.agent(w.name, state="error", docket="", task=why[:60])
-            self.prog.error(f"{w.label}: {why}" + (f" while on {task['docket']}" if task else ""))
+            self.prog.error(f"{w.label}: {why} [{info}; cpu {('%.0f' % self.cpu) if self.cpu is not None else '?'}%]" + (f" while on {task['docket']}" if task else ""))
         if task is not None:
             if task["attempt"] == 0:
                 task["attempt"] = 1
