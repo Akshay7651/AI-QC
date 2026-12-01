@@ -169,6 +169,9 @@ body.scrolled .mini{opacity:1;transform:none;pointer-events:auto}
 .ag.help .hb{display:inline-block}
 .ag .abg{display:none;font-size:9px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:1px 6px;border-radius:5px;color:#0b0b11;background:var(--c);margin-left:4px}
 .ag.auto .abg{display:inline-block}.ag.help .abg{display:none}
+.kb{display:inline-block;font-size:9px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:1px 6px;border-radius:5px;color:var(--c);border:1px solid color-mix(in srgb,var(--c) 45%,transparent);vertical-align:1px}
+.kb.f{background:var(--c);color:#0b0b11;border-color:transparent}
+.keyline{line-height:1.9}
 .ag.paused{opacity:.35}.ag.paused .doc{color:var(--mute)}
 /* per-role scenes */
 .art .sk{stroke:var(--c);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -313,7 +316,10 @@ footer{color:var(--dim);font-size:11px;text-align:center;margin-top:20px;letter-
   </section>
 
   <section class="sec">
-    <div class="sh"><h2>Agents</h2><span class="note">a lit border means the agent is working; the code is the docket in hand</span></div>
+    <div class="sh" style="flex-wrap:wrap;row-gap:6px"><h2>Agents</h2><span class="note">a lit border = working; the code is the docket in hand</span>
+      <span class="note keyline"><span class="kb f" style="--c:var(--fr)">auto</span> new extra agent added for a backlog
+      <span class="kb f" style="--c:var(--fr);margin-left:10px">switched</span> moved to this team (it started in the other one)
+      <span class="kb" style="--c:var(--fr);margin-left:10px">helping</span> doing the other team's job for now, then goes back</span></div>
     <div class="squads" id="squads"></div>
   </section>
 
