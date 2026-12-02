@@ -236,6 +236,8 @@ tr.new td{animation:nr 2.4s ease-out}
 @keyframes nr{from{background:rgba(163,230,53,.09)}to{background:transparent}}
 .vp{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:500;padding:3px 9px 3px 8px;border-radius:7px;background:color-mix(in srgb,var(--c) 11%,transparent);color:color-mix(in srgb,var(--c) 85%,#fff);border:1px solid color-mix(in srgb,var(--c) 25%,transparent)}
 .vp i{width:6px;height:6px;border-radius:50%;background:var(--c)}
+.vp.Failed{--c:#ff2d55;font-weight:700;background:color-mix(in srgb,#ff2d55 22%,transparent)}
+.vp .rd{font-style:normal;font-size:9px;letter-spacing:.08em;text-transform:uppercase;opacity:.85;margin-left:2px}
 .vp.OK{--c:var(--ok)}.vp.Partially-OK{--c:var(--pok)}.vp.Review{--c:var(--rev)}.vp.Manual-QC-Required{--c:var(--man)}
 .tg{font-size:11.5px;font-weight:500;display:inline-flex;align-items:center;gap:5px}
 .tg::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
@@ -333,7 +335,7 @@ footer{color:var(--dim);font-size:11px;text-align:center;margin-top:20px;letter-
     <div class="sh"><h2>Results</h2><span class="note num" id="tabnote"></span></div>
     <div class="card tbl">
       <div class="tools">
-        <select id="fv"><option value="">All verdicts</option><option>OK</option><option>Partially OK</option><option>Review</option><option>Manual QC Required</option></select>
+        <select id="fv"><option value="">All verdicts</option><option>OK</option><option>Partially OK</option><option>Review</option><option>Manual QC Required</option><option>Failed</option></select>
         <input id="fq" placeholder="Search docket, farmer or remark">
         <label class="sw"><input type="checkbox" id="auto" checked> Follow newest</label>
         <span style="font-size:11.5px;color:var(--mute)">Click a remark to expand it</span>
@@ -355,7 +357,7 @@ var $=function(id){return document.getElementById(id)};
 var SRC=(new URLSearchParams(location.search)).get("src")||"progress.json";
 var COUNTERS=[["form_not_found","Form not found",1],["missing_form_link","Missing form link",1],["missing_photo_link","Missing photo link",1],
  ["photo_is_form","Photo is the form",1],["gps_mismatch","Photo GPS mismatch",1],["signature_missing","Signature missing",1],
- ["mismatch","Form vs app mismatch",1],["overwrite","Overwriting",1],["no_crop_in_photo","No crop in photo",1],["crop_mismatch","Crop mismatch",1],["flooded","Flooding seen",0],["photo_not_field","Photo not of the field",1],["same_location","Same-location surveys",1],["duplicate_photos","Duplicate photos",0],
+ ["mismatch","Form vs app mismatch",1],["overwrite","Overwriting",1],["no_crop_in_photo","No crop in photo",1],["crop_mismatch","Crop mismatch",1],["flooded","Flooding seen",0],["photo_not_field","Photo not of the field",1],["same_location","Same-location surveys",1],["failed","Failed dockets",1],["duplicate_photos","Duplicate photos",0],
  ["form_unreadable","Form not readable",0],["not_proforma3","Not Proforma-3",0],["po_id_mismatch","PO ID mismatch",0],["gps_cluster","GPS cluster",0]];
 var VERD=[["OK","OK","var(--ok)"],["Partially OK","Partially OK","var(--pok)"],["Review","Review","var(--rev)"],["Manual QC Required","Manual QC","var(--man)"]];
 var fails=0,seq=0,ALL=[],SQ_SIG="",H_RPM=[],H_NET=[];
@@ -470,9 +472,9 @@ function render(d){
 }
 
 function tg(v,good,bad){v=String(v==null?"":v);if(!v)return "";var c=v===good?"g":v===bad?"r":"y";return '<span class="tg '+c+'">'+esc(v)+'</span>'}
-function vb(v){return v?'<span class="vp '+esc(v).replace(/ /g,"-")+'"><i></i>'+esc(v)+'</span>':""}
+function vb(v){if(!v)return "";var base=String(v).replace(/ \(Redone\)$/,""),rd=base!==String(v);return '<span class="vp '+esc(base).replace(/ /g,"-")+'"><i></i>'+esc(base)+(rd?' <em class="rd">redone</em>':'')+'</span>'}
 function rowHtml(r,isNew){return '<tr'+(isNew?' class="new"':'')+'><td class="m">'+r.seq+'</td><td class="m">'+esc(r.t)+'</td><td class="m dk">'+esc(r.docket)+'</td><td>'+vb(r.verdict)+'</td><td class="rem">'+esc(r.remark)+'</td><td class="m">'+esc(r.form_no)+'</td><td class="m">'+esc(r.po_id||'')+'</td><td class="nr">'+esc(r.area_form)+'</td><td class="nr">'+esc(r.loss_form)+'</td><td class="nr">'+esc(r.area_app)+'</td><td class="nr">'+esc(r.loss_app)+'</td><td>'+tg(r.match,'Match','Mismatch')+'</td><td>'+tg(r.farmer_sig,'Yes','No')+'</td><td>'+tg(r.company_sig,'Yes','No')+'</td><td>'+tg(r.govt_sig,'Yes','No')+'</td><td class="m">'+esc(r.photo_date||'')+'</td></tr>'}
-function passes(r){var fv=$("fv").value,q=($("fq").value||"").toLowerCase();return (!fv||r.verdict===fv)&&(!q||(r.docket+" "+r.farmer+" "+r.remark+" "+r.flags).toLowerCase().indexOf(q)>=0)}
+function passes(r){var fv=$("fv").value,q=($("fq").value||"").toLowerCase();return (!fv||String(r.verdict||"").replace(/ \(Redone\)$/,"")===fv)&&(!q||(r.docket+" "+r.farmer+" "+r.remark+" "+r.flags).toLowerCase().indexOf(q)>=0)}
 function drawRows(nw){var tb=$("tb");
   if(nw){var h=nw.filter(passes).map(function(r){return rowHtml(r,true)}).join("");if(h)tb.insertAdjacentHTML("beforeend",h)}
   else tb.innerHTML=ALL.filter(passes).map(function(r){return rowHtml(r,false)}).join("");

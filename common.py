@@ -135,3 +135,21 @@ def photo_date_suspicious(photo_dt, row, after_days=30):
     if not ds or photo_dt is None:
         return False
     return photo_dt < min(ds).normalize() or photo_dt > max(ds).normalize() + pd.Timedelta(days=after_days)
+
+
+def verdict_label(res):
+    """What the QC Verdict column shows for a finished row: "Failed" when the form or photo part could not be processed
+    (the agent crashed / timed out twice, or the file could not be downloaded), "<verdict> (Redone)" when the docket failed
+    once and then worked on the retry (automatic retry, or tools/failed_dockets.py --retry), else the plain verdict."""
+    v = res.get("verdict")
+    for part in ("form", "photo"):
+        d = res.get(part)
+        if isinstance(d, dict) and d.get("_state") in ("error", "not_found"):
+            return "Failed"
+    if res.get("redone") and v:
+        return f"{v} (Redone)"
+    return v
+
+
+def is_failed(res):
+    return verdict_label(res) == "Failed"

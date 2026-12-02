@@ -28,7 +28,7 @@ from pathlib import Path
 
 import config as C
 import remarks
-from common import Unavailable, fetch, image_media_type, num
+from common import Unavailable, fetch, image_media_type, num, verdict_label
 
 FORM_DIRS = {"form", "forms", "pdf", "pdfs", "signed", "signed_copy"}
 GUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
@@ -926,6 +926,10 @@ class LocalRunner:
         self._tl(i, "q_" + kind)
 
     def _part_done(self, task, res, secs):
+        if task.get("attempt", 0) > 0:          # this job crashed / timed out before and was tried again
+            with self.lock:
+                if task["i"] in self.state:
+                    self.state[task["i"]]["retried"] = True
         if secs and secs > 0:
             k = task.get("kind")
             if k in self._avg:
@@ -1010,6 +1014,14 @@ class LocalRunner:
                "match": ev["match"], "form_area": ev["form_area"], "form_loss": ev["form_loss"],
                "n_photos": st.get("n_photos", 0), "secs": round(st["secs"], 2),
                "ts": time.strftime("%Y-%m-%d %H:%M:%S")}
+        redone = bool(st.get("retried"))
+        try:                                    # tools/failed_dockets.py --retry leaves a note for the dockets it sent back
+            mg = getattr(self.ck["results"], "meta_get", None)
+            redone = redone or bool(mg and mg("redo:" + str(self.keys[i])) == "1")
+        except Exception:
+            pass
+        if redone:
+            res["redone"] = True
         with self.lock:
             self.ck["results"][self.keys[i]] = res
             self.finalized += 1
@@ -1017,9 +1029,12 @@ class LocalRunner:
         if self.discard_media:
             self._release(st)
         if self.prog:
-            self.prog.row_done(row.get("docket_id"), ev["verdict"], ev["remark"], ev["counters"])
+            failed = verdict_label(res) == "Failed"
+            self.prog.row_done(row.get("docket_id"), ev["verdict"], ev["remark"], list(ev["counters"]) + (["failed"] if failed else []))
             try:
-                self.prog.add_row(self._live_cells(row, form, photos, ev))
+                cells = self._live_cells(row, form, photos, ev)
+                cells["verdict"] = verdict_label(res)
+                self.prog.add_row(cells)
             except Exception as e:  # the live table is cosmetic; never lose a row over it - but say so on the dashboard
                 self.prog.error(f"live table: row {row.get('docket_id')} not shown ({type(e).__name__}: {e})")
         if self.on_row:

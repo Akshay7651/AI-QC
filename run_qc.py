@@ -28,7 +28,7 @@ import report
 import remarks
 import ckstore
 import chunked
-from common import CostTracker
+from common import CostTracker, verdict_label
 
 LOCAL = {}
 EST_COST = {"pdf": 0.004, "photo": 0.004}
@@ -563,7 +563,7 @@ def assemble_local(df, results, keys):
         put(C.COL_DONE_BY, "AI-Auto")
         put(C.COL_QC_DONE, bool(fok or pok))
         put(C.COL_QC_TIME, r.get("ts"))
-        put("QC Verdict", r.get("verdict"))
+        put("QC Verdict", verdict_label(r))
         put("AI_Confidence", r.get("confidence"))
         put("AI_Flags", ", ".join(r.get("flags") or []))
         put(C.COL_OTHER_REMARKS, r.get("remark_detail"))
@@ -924,8 +924,10 @@ def _main_local(args, df, modes, ck, keys, prior_done, sl=None):
         print(f"Wrote {summary}")
     except Exception as e:
         print(f"!! summary report failed: {e}")
-    v = out["QC Verdict"].value_counts() if "QC Verdict" in out else {}
-    print("Verdicts: " + ", ".join(f"{k}={int(v.get(k, 0))}" for k in remarks.VERDICTS) + f" | rows: {n:,} | cost: $0.00")
+    v = out["QC Verdict"].astype(str).str.replace(" (Redone)", "", regex=False).value_counts() if "QC Verdict" in out else {}
+    nred = int(out["QC Verdict"].astype(str).str.endswith("(Redone)").sum()) if "QC Verdict" in out else 0
+    print("Verdicts: " + ", ".join(f"{k}={int(v.get(k, 0))}" for k in remarks.VERDICTS + ("Failed",))
+          + (f" | redone after a failure: {nred}" if nred else "") + f" | rows: {n:,} | cost: $0.00")
     if rc:
         print("Resume with the same command plus --resume")
     store.close()

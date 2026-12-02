@@ -33,7 +33,7 @@ def _tags(remark):
 
 def build(df: pd.DataFrame, path: str):
     n = len(df)
-    verdict = _col(df, "QC Verdict").fillna("")
+    verdict = _col(df, "QC Verdict").fillna("").astype(str).str.replace(" (Redone)", "", regex=False)
     match = _col(df, C.COL_MATCH).fillna("NA")
     remark = _col(df, "AI Remark", "Suggested_Remark").fillna("")
     dist = _col(df, "district").fillna("Unknown")
@@ -112,7 +112,9 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-VERDICT_COLOURS = {"Manual QC Required": "#F8BBD0", "Review": "#FFE0B2", "Partially OK": "#FFF9C4", "OK": "#C8E6C9"}
+VERDICT_COLOURS = {"Manual QC Required": "#F8BBD0", "Review": "#FFE0B2", "Partially OK": "#FFF9C4", "OK": "#C8E6C9",
+                   "Failed": "#EF9A9A", "Manual QC Required (Redone)": "#F8BBD0", "Review (Redone)": "#FFE0B2",
+                   "Partially OK (Redone)": "#FFF9C4", "OK (Redone)": "#C8E6C9"}
 CONF_COLOURS = {"Low": "#F8BBD0", "Medium": "#FFF9C4", "High": "#C8E6C9"}
 BAD = "#F8BBD0"
 
@@ -315,7 +317,9 @@ def _write_fast(df, path, remarks_col):
     def cf(c, val, colour):
         if c in cols:
             rules.append((cols.index(c), val, dxf_ids[colour]))
-    for k, colour in {"Manual QC Required": "red", "Review": "amber", "Partially OK": "yellow", "OK": "green"}.items():
+    for k, colour in {"Manual QC Required": "red", "Review": "amber", "Partially OK": "yellow", "OK": "green", "Failed": "red",
+                      "Manual QC Required (Redone)": "red", "Review (Redone)": "amber", "Partially OK (Redone)": "yellow",
+                      "OK (Redone)": "green"}.items():
         cf("QC Verdict", k, colour)
     for k, colour in {"Low": "red", "Medium": "yellow", "High": "green"}.items():
         cf("AI_Confidence", k, colour)
