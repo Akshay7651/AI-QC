@@ -270,6 +270,7 @@ class _Worker:
         self.task = None
         self.t_dispatch = 0.0
         self.respawns = 0
+        self.revive_at = 0.0        # a dead agent is started again at this time (0 = not scheduled)
         self.extra = False          # added by the autoscaler (removed again when idle)
         self.t_idle = time.time()
 
@@ -622,6 +623,7 @@ class LocalRunner:
                     continue
                 self._on_msg(w, msg)
             self._health()
+            self._revive_dead()
             self._flush_if_no_workers()
             self._autoscale()
             self._pipeline()
@@ -818,6 +820,7 @@ class LocalRunner:
             _, tid, res, secs = msg
             task, w.task, w.state = w.task, None, "idle"
             w.t_idle = time.time()
+            w.respawns = 0              # it has worked again: its restart budget is full again
             if task is not None:
                 self._tl(task["i"], "e_" + task["kind"])
             if self.prog:
@@ -848,15 +851,20 @@ class LocalRunner:
                     txt += " (killed - out of memory?)"
         return txt + f", free RAM {_free_ram_mb() / 1024:.1f} GB"
 
+    RESPAWN_DELAYS = (3, 15, 60, 180, 300)      # seconds to wait before the 1st, 2nd, ... restart of a crashed agent
+    RESPAWN_TRIES = 20                           # then it is left dead (a 'fatal' engine-load error is never retried)
+
     def _on_death(self, w, why):
         task, w.task = w.task, None
+        if w.state == "starting":
+            why += " while starting up (the models did not load; the Python error is in the terminal window)"
         w.state = "dead"
         self._kill(w)
         info = self._exit_info(w)
         self.errors += 1
         self._last_death = time.time()          # the balancer stops adding agents for a while after a crash
         if self.prog:
-            self.prog.agent(w.name, state="error", docket="", task=why[:60])
+            self.prog.agent(w.name, state="error", docket="", task="crashed - restarting soon" if w.respawns < self.RESPAWN_TRIES else why[:60])
             self.prog.error(f"{w.label}: {why} [{info}; cpu {('%.0f' % self.cpu) if self.cpu is not None else '?'}%]" + (f" while on {task['docket']}" if task else ""))
         if task is not None:
             if task["attempt"] == 0:
@@ -865,9 +873,19 @@ class LocalRunner:
                     self.pending[task["kind"]].appendleft(task)
             else:
                 self._part_done(task, {"_state": "error", "_error": f"worker failed twice: {why}"[:200]}, 0.0)
-        if w.respawns < 5:
+        if w.respawns < self.RESPAWN_TRIES:
+            # wait before the restart (3 s, 15 s, 1 min, 3 min, 5 min...) instead of restarting at once: a crash loop at start-up
+            # (full disk, no memory for a moment) used to burn all attempts within seconds and the agent never came back
+            delay = self.RESPAWN_DELAYS[min(w.respawns, len(self.RESPAWN_DELAYS) - 1)]
             w.respawns += 1
-            self._spawn(w)
+            w.revive_at = time.time() + delay
+
+    def _revive_dead(self):
+        now = time.time()
+        for w in self.workers:
+            if w.state == "dead" and w.revive_at and now >= w.revive_at and not self.stop_evt.is_set():
+                w.revive_at = 0.0
+                self._spawn(w)
 
     def _health(self):
         now = time.time()
@@ -885,7 +903,7 @@ class LocalRunner:
                 self._on_death(w, f"task timed out after {self.task_timeout:.0f}s")
 
     def _flush_if_no_workers(self):
-        if any(w.state != "dead" for w in self.workers):
+        if any(w.state != "dead" or w.revive_at for w in self.workers):      # a crashed agent that is waiting to restart counts
             return
         with self.lock:
             tasks = [t for k in self.pending for t in self.pending[k]]
