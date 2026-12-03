@@ -38,6 +38,11 @@ def excel_safe(df):
         if out[c].dtype == object:
             col = out[c].map(lambda v: f'="{v}"' if isinstance(v, str) and _EXCEL_NUM.match(v) else v)
             out[c] = col
+        elif out[c].dtype.kind in "iuf":      # a docket / application number that arrived as a NUMBER
+            big = out[c].abs() >= 1e11
+            if big.any():
+                out[c] = out[c].astype(object)
+                out.loc[big, c] = out.loc[big, c].map(lambda v: f'="{int(v)}"')
     return out
 
 
@@ -53,7 +58,9 @@ def merge_parts_xlsx(stem, nparts, out, log=print):
             if not alt:
                 raise FileNotFoundError(f)
             f = alt[-1]
-        frames.append(pd.read_excel(f, keep_default_na=False))
+        # dtype=object keeps every cell exactly as stored: text stays text (docket numbers keep their leading 0 and all digits),
+        # numbers stay numbers. Without it pandas turns a column of all-digit text into numbers (4.01063E+16 in Excel).
+        frames.append(pd.read_excel(f, keep_default_na=False, dtype=object))
         log(f"  merge: {os.path.basename(f)} ({len(frames[-1]):,} rows)")
     df = pd.concat(frames, ignore_index=True)
     del frames

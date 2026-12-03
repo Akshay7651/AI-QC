@@ -271,6 +271,19 @@ from xml.sax.saxutils import escape as _esc
 _CTRL = _re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 
 
+def _big_whole(v):
+    """text of a whole number with 12+ digits (docket / application / PO numbers), else None. Excel keeps only 15 digits of a
+    NUMBER and shows 4.01063E+16, so such values must be written as text."""
+    try:
+        if isinstance(v, bool):
+            return None
+        if abs(v) >= 1e11 and float(v) == int(v):
+            return str(int(v))
+    except (TypeError, ValueError, OverflowError):
+        pass
+    return None
+
+
 def _col_letters(n):
     s = ""
     n += 1
@@ -406,6 +419,10 @@ def _write_fast(df, path, remarks_col):
                 elif t is int or t is float:
                     if v != v or v in (float("inf"), float("-inf")):
                         continue
+                    bt = _big_whole(v)
+                    if bt is not None:
+                        cells.append(f'<c r="{L[j]}{rn}"{SA[j]} t="inlineStr"><is><t xml:space="preserve">{bt}</t></is></c>')
+                        continue
                     cells.append(f'<c r="{L[j]}{rn}"{SA[j]}><v>{v!r}</v></c>')
                 else:
                     v = _cell_value(v)
@@ -414,7 +431,11 @@ def _write_fast(df, path, remarks_col):
                     if isinstance(v, bool):
                         cells.append(f'<c r="{L[j]}{rn}"{SA[j]} t="b"><v>{int(v)}</v></c>')
                     elif isinstance(v, (int, float)):
-                        cells.append(f'<c r="{L[j]}{rn}"{SA[j]}><v>{v!r}</v></c>')
+                        bt = _big_whole(v)
+                        if bt is not None:
+                            cells.append(f'<c r="{L[j]}{rn}"{SA[j]} t="inlineStr"><is><t xml:space="preserve">{bt}</t></is></c>')
+                        else:
+                            cells.append(f'<c r="{L[j]}{rn}"{SA[j]}><v>{v!r}</v></c>')
                     else:
                         cells.append(f'<c r="{L[j]}{rn}"{SA[j]} t="inlineStr"><is><t xml:space="preserve">{esc(str(v))}</t></is></c>')
             buf.append(f'<row r="{rn}">' + "".join(cells) + "</row>")
